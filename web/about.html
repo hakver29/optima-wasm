@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About – Optima</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Optima</h1>
+  <span class="sub">Linear and integer programming solver · Rust → WebAssembly · runs entirely in your browser</span>
+  <nav>
+    <a href="index.html">Solver</a>
+    <a href="about.html" aria-current="page">About</a>
+  </nav>
+</header>
+<article class="about">
+  <h2>About Optima</h2>
+  <p>
+    Optima solves <em>linear programs</em> (LP) and <em>mixed-integer linear programs</em> (MIP)
+    written in a small text format. The solver is written in Rust and compiled to WebAssembly,
+    so every model is solved locally in your browser. This page summarises the theory behind it.
+  </p>
+
+  <nav class="toc" aria-label="Contents">
+    <a href="#lp">Linear programming</a>
+    <a href="#simplex">The simplex method</a>
+    <a href="#twophase">Two-phase simplex</a>
+    <a href="#degeneracy">Degeneracy and cycling</a>
+    <a href="#complexity">Complexity</a>
+    <a href="#duality">Duality</a>
+    <a href="#ip">Integer programming</a>
+    <a href="#bnb">Branch and bound</a>
+    <a href="#implementation">Implementation notes</a>
+    <a href="#refs">References</a>
+  </nav>
+
+  <h3 id="lp">Linear programming</h3>
+  <p>
+    A linear program asks for values of decision variables that optimise a linear objective
+    subject to linear constraints. In its general form:
+  </p>
+  <pre>maximize   cᵀx
+subject to A x ≤ b        (rows may also be ≥ or =)
+           l ≤ x ≤ u      (bounds, possibly infinite)</pre>
+  <p>
+    The set of points satisfying all constraints is a convex polyhedron, the <em>feasible region</em>.
+    The objective is linear, so if an optimum exists, at least one optimal solution lies at a
+    <em>vertex</em> (corner) of that polyhedron. A model can also be <strong>infeasible</strong>
+    (the region is empty) or <strong>unbounded</strong> (the objective improves forever); Optima
+    detects and reports both. For two variables the solver page draws the feasible region, so you
+    can see the optimum sitting on a corner.
+  </p>
+  <p>
+    A constraint is <em>binding</em> at the optimum when it holds with equality (zero slack).
+    Binding constraints are the ones that limit the objective; they are highlighted in the result table.
+  </p>
+
+  <h3 id="simplex">The simplex method</h3>
+  <p>
+    Introduced by George Dantzig in 1947, the simplex method walks along the edges of the feasible
+    polyhedron from vertex to vertex, each step not making the objective worse, until no
+    neighbouring vertex is better. Because the problem is convex, a vertex with no improving
+    neighbour is globally optimal.
+  </p>
+  <p>
+    Algebraically, constraints are turned into equalities by adding <em>slack</em> (for ≤) and
+    <em>surplus</em> (for ≥) variables, so that the problem becomes <code>A x = b, x ≥ 0</code>.
+    A vertex corresponds to a <em>basis</em>: a choice of columns that are allowed to be non-zero.
+    One iteration (a <em>pivot</em>) does three things:
+  </p>
+  <ol>
+    <li><strong>Pricing:</strong> pick an <em>entering</em> variable with a negative reduced cost
+      (Optima uses Dantzig's rule: the most negative).</li>
+    <li><strong>Ratio test:</strong> find the <em>leaving</em> variable, the first basic variable that
+      reaches zero as the entering one increases. If none does, the problem is unbounded.</li>
+    <li><strong>Pivot:</strong> update the tableau by Gaussian elimination.</li>
+  </ol>
+  <p>Optima keeps the full <em>dense tableau</em>, which is simple and robust for small and medium models.</p>
+
+  <h3 id="twophase">Two-phase simplex</h3>
+  <p>
+    Simplex needs a starting vertex. When all constraints are ≤ with non-negative right-hand sides,
+    the slack variables provide one. Otherwise <strong>phase 1</strong> adds <em>artificial</em>
+    variables and minimises their sum. If the minimum is greater than zero the original problem is
+    infeasible; otherwise the final basis is a feasible vertex of the original problem.
+    <strong>Phase 2</strong> then optimises the real objective from there.
+  </p>
+
+  <h3 id="degeneracy">Degeneracy and cycling</h3>
+  <p>
+    A vertex is <em>degenerate</em> when more constraints meet there than strictly needed. Pivots
+    can then change the basis without moving, and in rare constructed cases simplex can cycle
+    forever. <strong>Bland's rule</strong> (always choose the lowest-index candidate) provably
+    prevents cycling but is usually slower. Optima uses the fast rule normally and switches to
+    Bland's rule after a streak of degenerate pivots, with ties in the ratio test broken by lowest
+    basis index.
+  </p>
+
+  <h3 id="complexity">Complexity</h3>
+  <p>
+    In practice simplex is very fast, typically needing a number of pivots roughly proportional to
+    the number of constraints. In the worst case it is exponential: Klee and Minty (1972) built
+    cubes in which Dantzig's rule visits every vertex. Polynomial-time algorithms exist: the
+    ellipsoid method (Khachiyan, 1979) and interior-point methods (Karmarkar, 1984). Spielman and Teng's
+    <em>smoothed analysis</em> (2004) helps explain why simplex works so well on realistic inputs.
+  </p>
+
+  <h3 id="duality">Duality</h3>
+  <p>
+    Every LP has a companion <em>dual</em> problem. For the primal
+    <code>max cᵀx s.t. Ax ≤ b, x ≥ 0</code> the dual is <code>min bᵀy s.t. Aᵀy ≥ c, y ≥ 0</code>.
+    <strong>Weak duality</strong> says any dual-feasible value bounds the primal objective from
+    above; <strong>strong duality</strong> says that if either problem has an optimum, both do and
+    the values are equal. The dual variables are <em>shadow prices</em>: how much the optimum
+    improves per unit relaxation of a constraint. They also give the optimality conditions
+    (complementary slackness), under which a constraint with positive slack has a zero shadow price.
+    Optima does not yet report dual values or sensitivity analysis.
+  </p>
+
+  <h3 id="ip">Integer programming</h3>
+  <p>
+    Many decisions are inherently whole-numbered: how many machines to buy, or whether to open a
+    facility. Declaring a variable with <code>int</code> requires it to take integer values, and
+    <code>bin</code> restricts it to 0 or 1. If only some variables are integer the problem is a
+    <em>mixed-integer</em> program.
+  </p>
+  <p>
+    Dropping the integrality requirement gives the <em>LP relaxation</em>. Its optimum is always at
+    least as good as the integer optimum, so it is a bound (an upper bound when maximising). Simply
+    rounding the relaxed solution is not safe: the result can be infeasible or far from optimal.
+    Unlike LP, integer programming is <strong>NP-hard</strong> (Karp, 1972) and no
+    polynomial-time algorithm is known, so solution time can grow exponentially with model size.
+  </p>
+
+  <h3 id="bnb">Branch and bound</h3>
+  <p>
+    Optima solves integer models with <strong>branch and bound</strong> (Land and Doig, 1960):
+  </p>
+  <ol>
+    <li>Solve the LP relaxation. If infeasible, discard this node.</li>
+    <li>If the solution is integral, it is a candidate; keep the best one found (the <em>incumbent</em>).</li>
+    <li>Otherwise choose a fractional integer variable <code>x = v</code> and <em>branch</em> into two
+      subproblems: <code>x ≤ ⌊v⌋</code> and <code>x ≥ ⌈v⌉</code>. Together they cover every integer solution.</li>
+    <li><strong>Bound:</strong> discard any node whose relaxation is no better than the incumbent, since
+      its subtree cannot contain an improvement.</li>
+  </ol>
+  <p>
+    Optima explores depth-first, branches on the most fractional variable, and visits first the
+    side nearer to the relaxed value. The number of relaxations solved is shown as
+    <em>branch-and-bound nodes</em>. A cap of 50,000 nodes prevents the browser from hanging; if it
+    is reached, the best solution found is shown with a warning that optimality is not proven.
+    Production solvers add <em>cutting planes</em> (branch and cut), presolve and heuristics,
+    which Optima does not.
+  </p>
+
+  <h3 id="implementation">Implementation notes</h3>
+  <ul>
+    <li>Variable bounds are removed by substitution: a lower bound <code>l</code> becomes
+      <code>x = l + y</code>, upper-only bounds use <code>x = u − y</code>, and free variables are split into
+      two non-negative parts. Finite upper bounds on both sides become extra rows.</li>
+    <li>Comparisons use fixed tolerances (about 10⁻⁹ for pivots and 10⁻⁷ for feasibility), and integrality
+      is accepted within 10⁻⁶. Floating-point arithmetic means results are accurate, not exact.</li>
+    <li>Redundant equality constraints are detected after phase 1 and removed.</li>
+    <li>Integer variables in the final answer are rounded to exact integers.</li>
+  </ul>
+
+  <h3 id="refs">References and further reading</h3>
+  <ul class="refs">
+    <li>G. B. Dantzig, <em>Linear Programming and Extensions</em>, Princeton University Press, 1963.</li>
+    <li>V. Chvátal, <em>Linear Programming</em>, W. H. Freeman, 1983.</li>
+    <li>D. Bertsimas and J. N. Tsitsiklis, <em>Introduction to Linear Optimization</em>, Athena Scientific, 1997.</li>
+    <li>R. G. Bland, “New finite pivoting rules for the simplex method”, <em>Mathematics of Operations Research</em> 2(2), 1977.</li>
+    <li>V. Klee and G. J. Minty, “How good is the simplex algorithm?”, in <em>Inequalities III</em>, Academic Press, 1972.</li>
+    <li>L. G. Khachiyan, “A polynomial algorithm in linear programming”, <em>Soviet Mathematics Doklady</em> 20, 1979.</li>
+    <li>N. Karmarkar, “A new polynomial-time algorithm for linear programming”, <em>Combinatorica</em> 4(4), 1984.</li>
+    <li>D. A. Spielman and S.-H. Teng, “Smoothed analysis of algorithms: why the simplex algorithm usually takes polynomial time”, <em>Journal of the ACM</em> 51(3), 2004.</li>
+    <li>A. H. Land and A. G. Doig, “An automatic method of solving discrete programming problems”, <em>Econometrica</em> 28(3), 1960.</li>
+    <li>R. M. Karp, “Reducibility among combinatorial problems”, in <em>Complexity of Computer Computations</em>, Plenum Press, 1972.</li>
+    <li>L. A. Wolsey, <em>Integer Programming</em>, Wiley, 1998.</li>
+  </ul>
+</article>
+</body>
+</html>

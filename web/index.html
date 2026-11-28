@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Optima – Linear Programming Solver</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Optima</h1>
+  <span class="sub">Linear and integer programming solver · Rust → WebAssembly · runs entirely in your browser</span>
+  <nav>
+    <a href="index.html" aria-current="page">Solver</a>
+    <a href="about.html">About</a>
+  </nav>
+</header>
+<main>
+  <section class="panel">
+    <div class="bar">
+      <h2>Model</h2>
+      <select id="examples" aria-label="Load example"><option value="">Load example…</option></select>
+    </div>
+    <textarea id="model" spellcheck="false" aria-label="LP model"></textarea>
+    <div class="bar">
+      <button id="solve">Solve <kbd>Ctrl/⌘ + Enter</kbd></button>
+      <details class="help">
+        <summary>Syntax</summary>
+        <pre>maximize: 3x + 2y      (or minimize:)
+subject to
+  c1: x + y &lt;= 4       label optional
+  x + 3y &lt;= 6          &lt;=  &gt;=  =
+  x &lt;= 3               unlabelled one-variable = bound
+  x &gt;= -2              (default bound is x &gt;= 0)
+free z                 unrestricted sign
+int x, y               integer variables
+bin b                  binary (0/1) variables
+# comments start with # or //</pre>
+      </details>
+    </div>
+  </section>
+  <section class="panel" id="results">
+    <h2>Result</h2>
+    <div id="status" class="status idle">Not solved yet</div>
+    <div id="out"></div>
+    <canvas id="plot" width="560" height="420" hidden></canvas>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
